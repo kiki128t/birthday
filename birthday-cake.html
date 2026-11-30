@@ -57,10 +57,18 @@ function fire(now){for(let i=bursts.length-1;i>=0;i--){let o=bursts[i],s=(now-o.
 window.__perf={draw:()=>drawN,N:()=>N};function fpsTick(now){let dt=now-lastFpsT;lastFpsT=now;if(stage==='idle'||dt<=0||dt>250)return;fpsAcc+=dt;if(++fpsN>=40){let fps=40000/fpsAcc;fpsAcc=0;fpsN=0;if(fps<26&&drawN>130000){if(++fpsBad>=2){fpsBad=0;drawN=Math.max(130000,(drawN*.72)|0);dprCap=Math.min(dprCap,1.2);resize()}}else fpsBad=0}}
 function setStage(s,now=performance.now()){stage=s;stageStart=now;lastGroup=-1;document.body.dataset.stage=s;action.disabled=false;$('count').classList.remove('visible');$('title').classList.toggle('show',s!=='wish'&&s!=='blow');$('wishwords').classList.remove('visible');$('sub').textContent='';if(s==='idle'){action.textContent='CLICK TO BEGIN';$('sub').textContent='为你点亮这一片星空'}if(s==='intro'){start=now;action.disabled=true}if(s==='ready'){action.textContent='MAKE A WISH'}if(s==='wish'){action.disabled=true;$('count').classList.add('visible');$('countLabel').textContent='Close your eyes and make a wish.';$('digit').textContent='5'}if(s==='blow'){action.textContent='BLOW THE CANDLE';$('count').classList.add('visible');$('countLabel').textContent='愿望已经许下';$('digit').textContent=''}if(s==='celebrate'){action.disabled=true;bursts=[];lastBurst=-1;$('sub').textContent='May all your wishes come true.'}if(s==='letter'){action.disabled=true;$('letter').classList.add('visible')}}
 function render(now){let elapsed=(now-stageStart)/1000;t=stage==='idle'?0:(now-start)/1000;yaw=t*.13+drag;if(stage==='intro'&&elapsed>8.1)setStage('ready',now);if(stage==='wish'){let d=5-Math.floor(elapsed);if(d<=0)setStage('blow',now);else $('digit').textContent=d}if(stage==='celebrate'&&elapsed>8.5)setStage('letter',now);let dim=stage==='wish'||stage==='blow'?.48:1,expl=stage==='celebrate'?Math.min(1,elapsed/2):stage==='letter'?1:0;if(frame++%2===0)bg(t,dim);particleDraw(t,expl,dim);f.clearRect(0,0,W,H);if(['intro','ready','wish','blow'].includes(stage)){trail(t,dim);if(t>6.3)ribbon(t,dim);if(t>6.8){let p=flame(t,dim);words(p,now)}}if(stage==='celebrate'||stage==='letter'){let slot=Math.floor(elapsed/.85);if(stage==='celebrate'&&slot!==lastBurst){lastBurst=slot;burst(W*(.16+rnd()*.68),H*(.15+rnd()*.48),now)}fire(now)}fpsTick(now);requestAnimationFrame(render)}
-/* 音乐：先完整缓冲再播放，避免移动网络下边下边播导致断续 */
+/* 音乐：手势内同步发起 play() 解锁媒体元素（关键：play 前不能 await，否则丢失手势上下文被自动播放策略拦截） */
 async function playMusic(){
-try{if(audio.readyState<4){await new Promise(res=>{let done=false;const h=()=>{if(!done){done=true;audio.removeEventListener('canplaythrough',h);res()}};audio.addEventListener('canplaythrough',h);setTimeout(h,4000);});}}catch(e){}
-if(audio.paused){try{await audio.play();hasMusic=true;$('sound').classList.add('playing');$('sound').textContent='♫';$('musicNote').style.display='none'}catch(e){hasMusic=false;$('sound').title='选择本地生日音乐';}}}
+if(!audio.paused)return;
+try{
+await audio.play();
+if(audio.readyState<3){audio.pause();await new Promise(res=>{const h=()=>{audio.removeEventListener('canplaythrough',h);res()};audio.addEventListener('canplaythrough',h);setTimeout(h,8000);});try{await audio.play()}catch(e){}}
+hasMusic=true;$('sound').classList.add('playing');$('sound').textContent='♫';$('musicNote').style.display='none';
+}catch(e){hasMusic=false;$('sound').title='选择本地生日音乐';}}
+/* 页面加载后立即尝试自动播放：允许自动播放的浏览器直接出声，被拦截的则等首次点击 */
+window.addEventListener('load',()=>{try{if(audio.paused&&audio.readyState>1){audio.play().then(()=>{hasMusic=true;$('sound').classList.add('playing');$('musicNote').style.display='none'}).catch(()=>{})}}catch(e){}});
+/* 微信内置内核需等 WeixinJSBridgeReady 后才能正常加载音频 */
+if(/MicroMessenger/i.test(navigator.userAgent)){document.addEventListener('WeixinJSBridgeReady',()=>{try{audio.load()}catch(e){}},false);}
 /* 部分浏览器（如微信内置内核）忽略 loop 属性：ended 后手动重头循环 */
 audio.addEventListener('ended',()=>{try{if(hasMusic){audio.currentTime=0;audio.play().catch(()=>{})}}catch(e){}});
 function toggleMusic(){if(!audio.paused){audio.pause();$('sound').classList.remove('playing');$('sound').textContent='♪';return}if(hasMusic){playMusic();return}audio.play().then(()=>{hasMusic=true;$('sound').classList.add('playing')}).catch(()=>{$('file').click()})}
